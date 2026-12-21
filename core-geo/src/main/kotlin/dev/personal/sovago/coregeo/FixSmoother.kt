@@ -11,7 +11,7 @@ import kotlin.math.abs
  * - Chuyển trạng thái LOST_TUNNEL nếu quá 5 giây không có fix hợp lệ.
  */
 class FixSmoother(
-    private val maxAccuracyMeters: Float = 35f,
+    private val maxAccuracyMeters: Float = 50f,
     private val goodAccuracyMeters: Float = 15f,
     private val emaAlpha: Float = 0.45f,
     private val stationaryDeadzoneKmh: Float = 2.5f,

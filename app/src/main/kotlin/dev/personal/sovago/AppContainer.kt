@@ -151,6 +151,10 @@ class AppContainer(context: Context) {
         }
     }
 
+    fun showMessage(message: String) {
+        _statusMessage.value = message
+    }
+
     fun clearStatusMessage() {
         _statusMessage.value = null
     }

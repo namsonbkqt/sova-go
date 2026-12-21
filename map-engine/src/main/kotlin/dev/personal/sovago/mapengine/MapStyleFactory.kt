@@ -2,46 +2,62 @@ package dev.personal.sovago.mapengine
 
 import java.io.File
 
+sealed class MapStyleSource {
+    data class FromJson(val json: String, val labelVi: String) : MapStyleSource()
+    data class FromUri(val uri: String, val labelVi: String) : MapStyleSource()
+}
+
 /**
- * Tạo MapLibre Style JSON chuẩn cho nguồn Protomaps PMTiles (offline `file://` hoặc stream `https://`).
- * Giữ gọn nhẹ, tự động chuyển màu Sáng/Tối và luôn kèm attribution OpenStreetMap.
+ * Nguồn style bản đồ chuẩn cho SOVA Go:
+ * 1. Ưu tiên file `vietnam.pmtiles` cục bộ (Protomaps v4 schema dùng thuộc tính `kind`).
+ * 2. Khi bật stream PMTiles từ URL Release (có hỗ trợ HTTP Range 206).
+ * 3. Mặc định online dùng **OpenFreeMap** (miễn phí, không cần API key, đầy đủ đường/nhà/sông/tên tiếng Việt).
  */
 object MapStyleFactory {
-    fun buildStyleJson(
+    const val OPENFREEMAP_DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
+    const val OPENFREEMAP_LIGHT_STYLE = "https://tiles.openfreemap.org/styles/liberty"
+
+    fun resolveStyle(
         localPmTiles: File?,
         remotePmTilesUrl: String?,
+        useRemotePmTilesStream: Boolean,
+        darkMode: Boolean,
+    ): MapStyleSource {
+        if (localPmTiles != null && localPmTiles.exists() && localPmTiles.length() > 128L) {
+            return MapStyleSource.FromJson(
+                json = buildProtomapsV4StyleJson("pmtiles://file://${localPmTiles.absolutePath}", darkMode),
+                labelVi = "Bản đồ offline (PMTiles)",
+            )
+        }
+        val cleanRemote = remotePmTilesUrl?.trim().orEmpty()
+        if (useRemotePmTilesStream && cleanRemote.startsWith("https://")) {
+            val uri = if (cleanRemote.startsWith("pmtiles://")) cleanRemote else "pmtiles://$cleanRemote"
+            return MapStyleSource.FromJson(
+                json = buildProtomapsV4StyleJson(uri, darkMode),
+                labelVi = "Stream PMTiles",
+            )
+        }
+        return MapStyleSource.FromUri(
+            uri = if (darkMode) OPENFREEMAP_DARK_STYLE else OPENFREEMAP_LIGHT_STYLE,
+            labelVi = "Bản đồ online (OpenFreeMap)",
+        )
+    }
+
+    /** Protomaps Basemaps v4 vector tile schema (`kind`, `kind_detail`, KHÔNG còn `pmap:kind`). */
+    fun buildProtomapsV4StyleJson(
+        sourceUrl: String,
         darkMode: Boolean,
     ): String {
-        val sourceUrl = when {
-            localPmTiles != null && localPmTiles.exists() -> "pmtiles://file://${localPmTiles.absolutePath}"
-            !remotePmTilesUrl.isNullOrBlank() && remotePmTilesUrl.startsWith("https://") ->
-                if (remotePmTilesUrl.startsWith("pmtiles://")) remotePmTilesUrl else "pmtiles://$remotePmTilesUrl"
-            else -> null
-        }
-
         val bg = if (darkMode) "#0E1117" else "#F2EFE9"
         val water = if (darkMode) "#152B42" else "#A9D3EC"
         val landuse = if (darkMode) "#16201A" else "#DCE8D2"
         val building = if (darkMode) "#1D2430" else "#DDD7CD"
-        val minorRoad = if (darkMode) "#2A3240" else "#FFFFFF"
-        val majorRoad = if (darkMode) "#3F4C63" else "#FBD27A"
-        val highway = if (darkMode) "#D98A2B" else "#F59E0B"
+        val minorRoad = if (darkMode) "#2F394A" else "#FFFFFF"
+        val majorRoad = if (darkMode) "#4E607A" else "#FBD27A"
+        val highway = if (darkMode) "#E89B35" else "#F59E0B"
+        val railColor = if (darkMode) "#475569" else "#94A3B8"
         val labelColor = if (darkMode) "#E5EAF2" else "#202630"
         val labelHalo = if (darkMode) "#0E1117" else "#FFFFFF"
-
-        if (sourceUrl == null) {
-            // Fallback nền tối/sáng tối giản khi chưa tải PMTiles — vẫn vẽ tuyến & điểm cảnh báo offline
-            return """
-            {
-              "version": 8,
-              "name": "SOVA Go Fallback",
-              "sources": {},
-              "layers": [
-                {"id": "background", "type": "background", "paint": {"background-color": "$bg"}}
-              ]
-            }
-            """.trimIndent()
-        }
 
         return """
         {
@@ -52,7 +68,7 @@ object MapStyleFactory {
             "protomaps": {
               "type": "vector",
               "url": "$sourceUrl",
-              "attribution": "© OpenStreetMap contributors"
+              "attribution": "© OpenStreetMap contributors, Protomaps"
             }
           },
           "layers": [
@@ -62,31 +78,49 @@ object MapStyleFactory {
             {"id": "water", "type": "fill", "source": "protomaps", "source-layer": "water", "paint": {"fill-color": "$water"}},
             {"id": "buildings", "type": "fill", "source": "protomaps", "source-layer": "buildings", "minzoom": 13, "paint": {"fill-color": "$building"}},
             {
+              "id": "roads_rail",
+              "type": "line",
+              "source": "protomaps",
+              "source-layer": "roads",
+              "filter": ["==", ["get", "kind"], "rail"],
+              "paint": {"line-color": "$railColor", "line-width": 1.2, "line-dasharray": [2, 2]}
+            },
+            {
+              "id": "roads_path",
+              "type": "line",
+              "source": "protomaps",
+              "source-layer": "roads",
+              "minzoom": 13,
+              "filter": ["==", ["get", "kind"], "path"],
+              "layout": {"line-cap": "round", "line-join": "round"},
+              "paint": {"line-color": "$minorRoad", "line-opacity": 0.55, "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.8, 16, 2.5]}
+            },
+            {
               "id": "roads_minor",
               "type": "line",
               "source": "protomaps",
               "source-layer": "roads",
-              "filter": ["in", "pmap:kind", "minor_road", "other"],
+              "filter": ["==", ["get", "kind"], "minor_road"],
               "layout": {"line-cap": "round", "line-join": "round"},
-              "paint": {"line-color": "$minorRoad", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.6, 14, 3.0, 17, 8.0]}
+              "paint": {"line-color": "$minorRoad", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.7, 14, 3.2, 17, 8.5]}
             },
             {
               "id": "roads_major",
               "type": "line",
               "source": "protomaps",
               "source-layer": "roads",
-              "filter": ["in", "pmap:kind", "major_road", "medium_road"],
+              "filter": ["==", ["get", "kind"], "major_road"],
               "layout": {"line-cap": "round", "line-join": "round"},
-              "paint": {"line-color": "$majorRoad", "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.0, 14, 4.5, 17, 11.0]}
+              "paint": {"line-color": "$majorRoad", "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.1, 14, 4.8, 17, 11.5]}
             },
             {
               "id": "roads_highway",
               "type": "line",
               "source": "protomaps",
               "source-layer": "roads",
-              "filter": ["==", "pmap:kind", "highway"],
+              "filter": ["==", ["get", "kind"], "highway"],
               "layout": {"line-cap": "round", "line-join": "round"},
-              "paint": {"line-color": "$highway", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.2, 14, 6.0, 17, 13.0]}
+              "paint": {"line-color": "$highway", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 1.3, 14, 6.2, 17, 13.5]}
             },
             {
               "id": "road_labels",

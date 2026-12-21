@@ -20,6 +20,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 private val sharedJson = Json { ignoreUnknownKeys = true }
+private const val DEFAULT_PHOTON_BASE_URL = "https://photon.komoot.io"
 
 fun defaultRoutingHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(10, TimeUnit.SECONDS)
@@ -166,6 +167,83 @@ object GeoapifyParsers {
         val lat = arr[1].jsonPrimitive.doubleOrNull ?: return
         out.add(RoutePoint(latitude = lat, longitude = lon))
     }
+
+    fun parseOsrmResponse(
+        body: String,
+        profile: VehicleProfile,
+        destinationLabel: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): RoutePlan? {
+        val root = runCatching { sharedJson.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
+        if (root["code"]?.jsonPrimitive?.contentOrNull != "Ok") return null
+        val route = root["routes"]?.jsonArray?.firstOrNull() as? JsonObject ?: return null
+        val coords = route["geometry"]?.jsonObject?.get("coordinates")?.jsonArray ?: return null
+        val points = ArrayList<RoutePoint>(coords.size)
+        coords.forEach { appendCoord(it as? JsonArray, points) }
+        if (points.size < 2) return null
+
+        val distanceM = route["distance"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+        val durationS = route["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+        val steps = ArrayList<RouteStep>()
+        (route["legs"] as? JsonArray)?.forEach { legEl ->
+            val legSteps = (legEl as? JsonObject)?.get("steps") as? JsonArray ?: return@forEach
+            legSteps.forEach { stepEl ->
+                val s = stepEl as? JsonObject ?: return@forEach
+                val maneuver = s["maneuver"] as? JsonObject
+                val mLoc = maneuver?.get("location") as? JsonArray
+                val sLon = mLoc?.getOrNull(0)?.jsonPrimitive?.doubleOrNull ?: points.first().longitude
+                val sLat = mLoc?.getOrNull(1)?.jsonPrimitive?.doubleOrNull ?: points.first().latitude
+                val mType = maneuver?.get("type")?.jsonPrimitive?.contentOrNull ?: "continue"
+                val modifier = maneuver?.get("modifier")?.jsonPrimitive?.contentOrNull
+                val roadName = s["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                val instruction = osrmInstructionVi(mType, modifier, roadName)
+                steps.add(
+                    RouteStep(
+                        instruction = instruction,
+                        distanceMeters = s["distance"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        durationSeconds = s["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        type = modifier ?: mType,
+                        bearingAfterDeg = maneuver?.get("bearing_after")?.jsonPrimitive?.floatOrNull,
+                        startLat = sLat,
+                        startLon = sLon,
+                    ),
+                )
+            }
+        }
+
+        return RoutePlan(
+            id = UUID.randomUUID().toString(),
+            profileName = profile.name,
+            distanceMeters = distanceM,
+            durationSeconds = durationS,
+            geometry = points,
+            steps = steps,
+            providerName = "OSRM (dự phòng)",
+            createdAtMs = nowMs,
+            destinationLabel = destinationLabel,
+        )
+    }
+
+    private fun osrmInstructionVi(type: String, modifier: String?, roadName: String?): String {
+        val dir = when (modifier) {
+            "left" -> "rẽ trái"
+            "right" -> "rẽ phải"
+            "slight left" -> "chếch trái"
+            "slight right" -> "chếch phải"
+            "sharp left" -> "ngoặt trái"
+            "sharp right" -> "ngoặt phải"
+            "uturn" -> "quay đầu"
+            else -> "đi thẳng"
+        }
+        val base = when (type) {
+            "depart" -> "Xuất phát"
+            "arrive" -> "Đã tới điểm đến"
+            "roundabout", "rotary" -> "Vào vòng xuyến, $dir"
+            "turn" -> dir.replaceFirstChar { it.uppercase() }
+            else -> "Tiếp tục $dir"
+        }
+        return if (roadName != null && type != "arrive") "$base vào $roadName" else base
+    }
 }
 
 class GeoapifyRoutingProvider(
@@ -179,7 +257,9 @@ class GeoapifyRoutingProvider(
         profile: VehicleProfile,
     ): RoutingResult<RoutePlan> = withContext(Dispatchers.IO) {
         val apiKey = apiKeyProvider().trim()
-        if (apiKey.isEmpty()) return@withContext RoutingResult.Failure(RoutingError.MissingApiKey)
+        if (apiKey.isEmpty()) {
+            return@withContext computeWithOsrmFallback(origin, destination, destinationLabel, profile)
+        }
 
         val url = "https://api.geoapify.com/v1/routing".toHttpUrlOrNull()!!.newBuilder()
             .addQueryParameter("waypoints", "${origin.latitude},${origin.longitude}|${destination.latitude},${destination.longitude}")
@@ -190,7 +270,7 @@ class GeoapifyRoutingProvider(
 
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "SovaGo-Android/1.0")
+            .header("User-Agent", "SovaGo-Android/1.1")
             .build()
 
         try {
@@ -207,6 +287,38 @@ class GeoapifyRoutingProvider(
             RoutingResult.Failure(RoutingError.NetworkError(t.javaClass.simpleName))
         }
     }
+
+    /** Fallback nhẹ dùng OSRM công cộng (chế độ lái xe cơ bản) khi chưa nhập Geoapify key. */
+    private fun computeWithOsrmFallback(
+        origin: LatLon,
+        destination: LatLon,
+        destinationLabel: String,
+        profile: VehicleProfile,
+    ): RoutingResult<RoutePlan> {
+        val url = "https://router.project-osrm.org/route/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}"
+            .toHttpUrlOrNull()!!.newBuilder()
+            .addQueryParameter("overview", "full")
+            .addQueryParameter("geometries", "geojson")
+            .addQueryParameter("steps", "true")
+            .build()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "SovaGo-Android/1.1")
+            .build()
+        return try {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return RoutingResult.Failure(RoutingError.HttpError(resp.code))
+                }
+                val plan = GeoapifyParsers.parseOsrmResponse(resp.body?.string().orEmpty(), profile, destinationLabel)
+                    ?: return RoutingResult.Failure(RoutingError.EmptyResult)
+                RoutingResult.Success(plan)
+            }
+        } catch (t: Throwable) {
+            RoutingResult.Failure(RoutingError.NetworkError(t.javaClass.simpleName))
+        }
+    }
+
 }
 
 class GeoapifyGeocodingProvider(
@@ -254,15 +366,13 @@ class GeoapifyGeocodingProvider(
             }
         }
 
-        val photonBase = photonBaseUrlProvider().trim()
-        if (photonBase.isEmpty()) {
-            return@withContext RoutingResult.Failure(RoutingError.MissingApiKey)
-        }
+        val photonBase = photonBaseUrlProvider().trim().ifBlank { DEFAULT_PHOTON_BASE_URL }
         val baseUrl = photonBase.trimEnd('/').plus("/api").toHttpUrlOrNull()
             ?: return@withContext RoutingResult.Failure(RoutingError.NetworkError("URL Photon không hợp lệ"))
         val pBuilder = baseUrl.newBuilder()
             .addQueryParameter("q", trimmed)
             .addQueryParameter("limit", limit.toString())
+            .addQueryParameter("bbox", "102.1,6.5,117.9,23.5")
         if (near != null) {
             pBuilder.addQueryParameter("lat", near.latitude.toString())
             pBuilder.addQueryParameter("lon", near.longitude.toString())

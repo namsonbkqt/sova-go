@@ -20,7 +20,8 @@ Source plan: [tasks/plan.md](plan.md)
 - [x] Task 9: Lắp ráp module `app` (`SOVA Go` — `AppContainer`, `SettingsRepository`, `MainActivity`, 4 màn Compose)
 - [x] Task 10: Rà soát tĩnh toàn dự án & viết `README.md`
 
-## Checkpoint: V1 Complete (chờ GitHub Actions xác nhận biên dịch Gradle/APK)
+## Checkpoint: V1 Complete (đã xác nhận xanh trên GitHub Actions!)
 - [x] Đủ 7 module + 2 GitHub Actions workflows + `tools/osm_to_alerts.py` + `README.md`
-- [x] Kiểm tra tĩnh cục bộ sạch (18 XML, 49 `.kt`/`.kts`, TOML, JSON style, DAG không vòng lặp, 0 secret hardcode, 3/3 test Python)
-- [ ] Chưa biên dịch Gradle/APK cục bộ (thiết bị Android không cài Android SDK/Gradle) — chạy lần đầu trên GitHub Actions (`Android CI`) sau khi đẩy repo.
+- [x] Kiểm tra tĩnh cục bộ sạch + `3/3` test Python
+- [x] `Update Vietnam PMTiles` (run `50722918649`) thành công — phát hành `vietnam.pmtiles` (`648,102,027` bytes) tại tag `pmtiles-latest`
+- [x] `Android CI` (run `50724368451`, commit `fc1b25b`) thành công — pass `testDebugUnitTest`, `lintDebug`, `assembleDebug`, xuất artifact `sova-go-debug-apk`

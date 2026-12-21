@@ -86,6 +86,7 @@ fun DriveScreen(
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<PlaceResult>>(emptyList()) }
     var searchMessage by remember { mutableStateOf<String?>(null) }
+    var focusPin by remember { mutableStateOf<LatLon?>(null) }
 
     // Debounce search 450ms để tiết kiệm quota API
     LaunchedEffect(searchQuery, settings.geoapifyApiKey, settings.photonBaseUrl) {
@@ -114,15 +115,23 @@ fun DriveScreen(
     } else {
         null
     }
-    val remoteStream = if (settings.useRemotePmTilesStream) settings.pmtilesReleaseUrl else null
+    val mapModeLabel = remember(localPmTiles, settings.useRemotePmTilesStream, settings.pmtilesReleaseUrl) {
+        when {
+            localPmTiles != null -> "Bản đồ offline (PMTiles)"
+            settings.useRemotePmTilesStream && settings.pmtilesReleaseUrl.startsWith("https://") -> "Stream PMTiles"
+            else -> "Bản đồ online (OpenFreeMap)"
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         SovaMapView(
             fix = fix,
             alertPoints = allPoints,
             activeRoute = activeRoute,
+            focusTarget = focusPin,
             localPmTiles = localPmTiles,
-            remotePmTilesUrl = remoteStream,
+            remotePmTilesUrl = settings.pmtilesReleaseUrl,
+            useRemotePmTilesStream = settings.useRemotePmTilesStream,
             darkMode = settings.darkMode,
             followVehicle = followVehicle,
             tilt3d = tilt3d,
@@ -145,7 +154,7 @@ fun DriveScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Tìm địa điểm (cần Geoapify key hoặc Photon)") },
+                    placeholder = { Text("Tìm địa điểm (Việt Nam)...") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -181,19 +190,22 @@ fun DriveScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
+                                        val destLatLon = LatLon(place.latitude, place.longitude)
+                                        focusPin = destLatLon
+                                        followVehicle = false
+                                        searchResults = emptyList()
+                                        searchQuery = place.name
                                         val origin = fix?.let { LatLon(it.latitude, it.longitude) }
                                         if (origin == null) {
-                                            searchMessage = "Chưa có vị trí GPS hiện tại."
+                                            searchMessage = "Đã ghim ${place.name}. Chờ tín hiệu GPS để tính tuyến đường."
                                             onRequestLocationPermission()
                                             return@clickable
                                         }
-                                        searchResults = emptyList()
-                                        searchQuery = place.name
                                         scope.launch {
                                             when (
                                                 val routeRes = container.routingProvider.computeRoute(
                                                     origin = origin,
-                                                    destination = LatLon(place.latitude, place.longitude),
+                                                    destination = destLatLon,
                                                     destinationLabel = place.name,
                                                     profile = settings.vehicleProfile,
                                                 )
@@ -201,7 +213,12 @@ fun DriveScreen(
                                                 is RoutingResult.Success -> {
                                                     container.setRoute(routeRes.data, place)
                                                     container.routeCacheStore.saveRoute(routeRes.data)
-                                                    searchMessage = null
+                                                    val note = if (settings.geoapifyApiKey.isBlank()) {
+                                                        "Tuyến OSRM dự phòng (nhập Geoapify key để tối ưu Xe máy)"
+                                                    } else {
+                                                        null
+                                                    }
+                                                    searchMessage = note
                                                     followVehicle = true
                                                 }
                                                 is RoutingResult.Failure -> {
@@ -236,7 +253,16 @@ fun DriveScreen(
                     label = { Text("Xe máy") },
                     leadingIcon = { Icon(Icons.Default.TwoWheeler, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 )
-                if (signalState == SignalState.LOST_TUNNEL) {
+                if (fix == null) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xCCB45309)) {
+                        Text(
+                            text = "Đang tìm GPS",
+                            fontSize = 11.sp,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                } else if (signalState == SignalState.LOST_TUNNEL) {
                     Surface(shape = RoundedCornerShape(12.dp), color = Color(0xCC991B1B)) {
                         Text(
                             text = "Mất GPS",
@@ -416,7 +442,7 @@ fun DriveScreen(
                             color = if (eval.isOverspeed) Color(0xFFFCA5A5) else Color.White,
                         )
                         Text(
-                            text = "km/h • ${if (localPmTiles != null) "Bản đồ offline" else if (remoteStream != null) "Stream PMTiles" else "Chưa tải bản đồ VN"}",
+                            text = "km/h • $mapModeLabel",
                             fontSize = 11.sp,
                             color = Color(0xFF94A3B8),
                         )

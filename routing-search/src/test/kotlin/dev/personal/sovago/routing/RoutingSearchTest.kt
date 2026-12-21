@@ -78,4 +78,28 @@ class RoutingSearchTest {
         assertTrue(p3.offRoute)
         assertFalse(p3.shouldRequestReroute)
     }
+
+    @Test
+    fun parsesOsrmFallbackResponse() {
+        val sample = """
+        {
+          "code": "Ok",
+          "routes": [{
+            "distance": 1200.5,
+            "duration": 110.0,
+            "geometry": {"type": "LineString", "coordinates": [[106.417,17.752],[106.425,17.755]]},
+            "legs": [{
+              "steps": [
+                {"distance": 1200.5, "duration": 110.0, "name": "Trần Hưng Đạo", "maneuver": {"type": "depart", "location": [106.417,17.752], "bearing_after": 65}}
+              ]
+            }]
+          }]
+        }
+        """.trimIndent()
+        val plan = GeoapifyParsers.parseOsrmResponse(sample, VehicleProfile.MOTORCYCLE, "Ba Đồn")
+        assertNotNull(plan)
+        assertEquals(2, plan!!.geometry.size)
+        assertTrue(plan.steps[0].instruction.contains("Trần Hưng Đạo"))
+        assertEquals("OSRM (dự phòng)", plan.providerName)
+    }
 }

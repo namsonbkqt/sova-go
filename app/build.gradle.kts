@@ -23,8 +23,12 @@ android {
         applicationId = "dev.personal.sovago"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
 
         buildConfigField("String", "DEFAULT_GEOAPIFY_API_KEY", "\"${resolveSecretOrProp("GEOAPIFY_API_KEY")}\"")
         buildConfigField("String", "DEFAULT_PMTILES_RELEASE_URL", "\"${resolveSecretOrProp("PMTILES_RELEASE_URL")}\"")

@@ -123,7 +123,7 @@ fun SettingsScreen(container: AppContainer) {
                     PmTilesDownloadState.Idle -> Unit
                 }
                 ToggleRow(
-                    label = "Ưu tiên stream PMTiles online (nếu chưa tải)",
+                    label = "Dùng stream PMTiles thay cho OpenFreeMap (khi chưa tải file)",
                     checked = settings.useRemotePmTilesStream,
                     onChange = { scope.launch { container.settingsRepository.setUseRemotePmTilesStream(it) } },
                 )
@@ -140,7 +140,7 @@ fun SettingsScreen(container: AppContainer) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Tìm đường & Geocoding (Hybrid)", fontWeight = FontWeight.Bold)
                 Text(
-                    "Không bắt buộc nếu chỉ dùng GPS + bản đồ offline + cảnh báo cá nhân. Key chỉ lưu cục bộ trên máy bạn.",
+                    "Mặc định đã có tìm kiếm Photon + dẫn đường OSRM cơ bản miễn phí. Nhập Geoapify key (miễn phí tại geoapify.com) để bật Valhalla chuyên biệt cho Ô tô/Xe máy.",
                     fontSize = 12.sp,
                     color = Color(0xFF94A3B8),
                 )
@@ -155,8 +155,8 @@ fun SettingsScreen(container: AppContainer) {
                 OutlinedTextField(
                     value = photonInput,
                     onValueChange = { photonInput = it },
-                    label = { Text("Photon URL dự phòng (tuỳ chọn)") },
-                    placeholder = { Text("https://your-photon.example.com") },
+                    label = { Text("Photon URL dự phòng (mặc định: photon.komoot.io)") },
+                    placeholder = { Text("https://photon.komoot.io") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -164,6 +164,7 @@ fun SettingsScreen(container: AppContainer) {
                     scope.launch {
                         container.settingsRepository.setGeoapifyApiKey(apiKeyInput)
                         container.settingsRepository.setPhotonBaseUrl(photonInput)
+                        container.showMessage("Đã lưu cấu hình API")
                     }
                 }) { Text("Lưu cấu hình API") }
             }
