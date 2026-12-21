@@ -56,8 +56,9 @@ class AlertEngine(
             if (dist > leadDistanceM + 60.0) continue
 
             val vehicleBearing = fix.bearingDeg
+            val pointBearing = p.bearingDeg
             if (vehicleBearing != null) {
-                if (p.bearingDeg != null && GeoMath.angleDiffDeg(vehicleBearing, p.bearingDeg) > maxBearingDiffDeg) {
+                if (pointBearing != null && GeoMath.angleDiffDeg(vehicleBearing, pointBearing) > maxBearingDiffDeg) {
                     continue
                 }
                 if (dist >= 40.0) {
