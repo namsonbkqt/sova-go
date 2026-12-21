@@ -1,0 +1,64 @@
+name: Update Vietnam OSM Alerts
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Chạy tự động lúc 03:00 UTC ngày 1 hàng tháng
+    - cron: "0 3 1 * *"
+
+permissions:
+  contents: write
+
+jobs:
+  extract-vietnam-alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install osmium
+        run: pip install --no-cache-dir osmium
+
+      - name: Download Geofabrik Vietnam PBF & extract alerts GeoJSON
+        run: |
+          set -euo pipefail
+          curl -fSL --retry 3 "https://download.geofabrik.de/asia/vietnam-latest.osm.pbf" -o vietnam-latest.osm.pbf
+          python3 tools/osm_to_alerts.py --input vietnam-latest.osm.pbf --output alerts_vn.geojson
+          COUNT="$(jq '.metadata.count' alerts_vn.geojson)"
+          SIZE_BYTES="$(stat -c%s alerts_vn.geojson)"
+          sha256sum alerts_vn.geojson > SHA256SUMS.txt
+          cat > alerts_metadata.json <<EOF
+          {
+            "source": "Geofabrik vietnam-latest.osm.pbf",
+            "count": ${COUNT},
+            "sizeBytes": ${SIZE_BYTES},
+            "updatedAtUtc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "attribution": "© OpenStreetMap contributors (ODbL)"
+          }
+          EOF
+          echo "Hoàn tất alerts_vn.geojson: ${COUNT} điểm (${SIZE_BYTES} bytes)"
+          cat SHA256SUMS.txt
+
+      - name: Publish to GitHub Release (alerts-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="alerts-latest"
+          NOTES="Bộ điểm cảnh báo giao thông mở Việt Nam trích tự động từ OpenStreetMap (ODbL). Bao gồm camera tốc độ/đèn đỏ, khu dân cư (R.420/R.421), cấm vượt, trạm thu phí, đường sắt và maxspeed trên đường chính. Chỉ mang tính tham khảo."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" alerts_vn.geojson alerts_metadata.json SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --title "Vietnam OSM Alerts (Latest)" --notes "$NOTES"
+          else
+            gh release create "$TAG" alerts_vn.geojson alerts_metadata.json SHA256SUMS.txt \
+              --title "Vietnam OSM Alerts (Latest)" \
+              --notes "$NOTES" \
+              --latest=false
+          fi

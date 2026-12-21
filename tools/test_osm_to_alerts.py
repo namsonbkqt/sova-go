@@ -62,9 +62,17 @@ class OsmToAlertsTest(unittest.TestCase):
             payload = json.loads(out_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["type"], "FeatureCollection")
             features = payload["features"]
-            self.assertEqual(len(features), 4)
+            # Mặc định bỏ qua đèn tín hiệu giao thông thông thường cho gọn
+            self.assertEqual(len(features), 3)
 
-            by_id = {f["properties"]["id"]: f for f in features}
+            exit_with_signals = mod.main(
+                ["--input", str(osm_path), "--output", str(out_path), "--include-traffic-signals"]
+            )
+            self.assertEqual(exit_with_signals, 0)
+            features_all = json.loads(out_path.read_text(encoding="utf-8"))["features"]
+            self.assertEqual(len(features_all), 4)
+
+            by_id = {f["properties"]["id"]: f for f in features_all}
             cam = by_id["osm:node:1"]
             self.assertEqual(cam["properties"]["type"], "SPEED_CAMERA")
             self.assertEqual(cam["properties"]["speedLimitCarKmh"], 60)

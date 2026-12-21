@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - "**.md"
       - ".github/workflows/update-pmtiles.yml"
+      - ".github/workflows/update-osm-alerts.yml"
   pull_request:
     branches: [main, master]
   workflow_dispatch:
@@ -41,6 +42,7 @@ jobs:
         env:
           GEOAPIFY_API_KEY: ${{ secrets.GEOAPIFY_API_KEY }}
           PMTILES_RELEASE_URL: ${{ vars.PMTILES_RELEASE_URL || format('https://github.com/{0}/releases/download/pmtiles-latest/vietnam.pmtiles', github.repository) }}
+          ALERTS_GEOJSON_URL: ${{ vars.ALERTS_GEOJSON_URL || format('https://github.com/{0}/releases/download/alerts-latest/alerts_vn.geojson', github.repository) }}
         run: |
           gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
 
@@ -71,6 +73,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           GEOAPIFY_API_KEY: ${{ secrets.GEOAPIFY_API_KEY }}
           PMTILES_RELEASE_URL: ${{ vars.PMTILES_RELEASE_URL || format('https://github.com/{0}/releases/download/pmtiles-latest/vietnam.pmtiles', github.repository) }}
+          ALERTS_GEOJSON_URL: ${{ vars.ALERTS_GEOJSON_URL || format('https://github.com/{0}/releases/download/alerts-latest/alerts_vn.geojson', github.repository) }}
         run: |
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/sova-release.jks"
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/sova-release.jks"

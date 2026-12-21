@@ -16,10 +16,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,7 +49,10 @@ fun AlertsScreen(container: AppContainer) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val points by container.alertRepository.observeAllActive().collectAsState(initial = emptyList())
+    val settings by container.currentSettings.collectAsState()
     var infoBanner by remember { mutableStateOf<String?>(null) }
+    var isDownloadingOsm by remember { mutableStateOf(false) }
+    var alertsUrl by remember(settings.alertsGeoJsonUrl) { mutableStateOf(settings.alertsGeoJsonUrl) }
 
     val importGeoJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -109,7 +116,46 @@ fun AlertsScreen(container: AppContainer) {
             fontSize = 12.sp,
             color = Color(0xFF94A3B8),
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Dữ liệu cảnh báo mở Việt Nam (OSM)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(
+                    "Gồm camera tốc độ/đèn đỏ, khu dân cư R.420/R.421, cấm vượt, thu phí, đường sắt & maxspeed trên đường chính. Dữ liệu OSM còn thiếu ở nhiều tuyến — nên bổ sung thêm bằng nút + ngoài đường.",
+                    fontSize = 11.sp,
+                    color = Color(0xFF94A3B8),
+                )
+                OutlinedTextField(
+                    value = alertsUrl,
+                    onValueChange = { alertsUrl = it },
+                    label = { Text("URL alerts_vn.geojson") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    enabled = !isDownloadingOsm,
+                    onClick = {
+                        isDownloadingOsm = true
+                        scope.launch {
+                            container.settingsRepository.setAlertsGeoJsonUrl(alertsUrl)
+                            infoBanner = container.downloadAndImportOsmAlerts(alertsUrl)
+                            isDownloadingOsm = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (isDownloadingOsm) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Đang tải & nạp điểm OSM...", fontSize = 12.sp)
+                    } else {
+                        Text("Tải & nạp cảnh báo mở VN (1 chạm)", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = { importGeoJsonLauncher.launch(arrayOf("*/*")) },

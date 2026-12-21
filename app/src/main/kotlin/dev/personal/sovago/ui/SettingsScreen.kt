@@ -41,6 +41,7 @@ import dev.personal.sovago.AppContainer
 import dev.personal.sovago.mapengine.PmTilesDownloadState
 import dev.personal.sovago.overlay.PermissionHelper
 import dev.personal.sovago.voicealert.AudioMode
+import dev.personal.sovago.voicealert.TtsStatus
 import kotlinx.coroutines.launch
 
 @Composable
@@ -49,6 +50,8 @@ fun SettingsScreen(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val settings by container.currentSettings.collectAsState()
     val downloadState by container.pmTilesManager.downloadState.collectAsState()
+    val ttsStatus by container.alertSpeaker.ttsStatus.collectAsState()
+    val availableVoices by container.alertSpeaker.availableVoices.collectAsState()
 
     var apiKeyInput by remember(settings.geoapifyApiKey) { mutableStateOf(settings.geoapifyApiKey) }
     var photonInput by remember(settings.photonBaseUrl) { mutableStateOf(settings.photonBaseUrl) }
@@ -173,7 +176,46 @@ fun SettingsScreen(container: AppContainer) {
         // 3. Cảnh báo & Giọng nói
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Cảnh báo & Âm thanh", fontWeight = FontWeight.Bold)
+                Text("Cảnh báo & Giọng nói", fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Trạng thái TTS: ${ttsStatus.labelVi}",
+                    fontSize = 12.sp,
+                    color = when (ttsStatus) {
+                        TtsStatus.READY_VI -> Color(0xFF4ADE80)
+                        TtsStatus.MISSING_VI_DATA, TtsStatus.ERROR -> Color(0xFFEF4444)
+                        TtsStatus.INITIALIZING -> Color(0xFFFCD34D)
+                    },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            val msg = container.alertSpeaker.testVoice(settings.toAlertPreferences())
+                            container.showMessage(msg)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Nghe thử giọng & bíp", fontSize = 12.sp) }
+                    OutlinedButton(
+                        onClick = {
+                            container.alertSpeaker.openAndroidTtsSettings()
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Cài đặt TTS máy", fontSize = 12.sp) }
+                }
+                if (availableVoices.isNotEmpty()) {
+                    Text("Chọn giọng tiếng Việt có sẵn trên máy:", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                    FilterChip(
+                        selected = settings.selectedVoiceName == null,
+                        onClick = { scope.launch { container.settingsRepository.setSelectedVoiceName(null) } },
+                        label = { Text("Mặc định hệ thống", fontSize = 12.sp) },
+                    )
+                    availableVoices.take(6).forEach { voice ->
+                        FilterChip(
+                            selected = settings.selectedVoiceName == voice.name,
+                            onClick = { scope.launch { container.settingsRepository.setSelectedVoiceName(voice.name) } },
+                            label = { Text(voice.labelVi, fontSize = 12.sp) },
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AudioMode.entries.forEach { mode ->
                         FilterChip(
@@ -182,6 +224,9 @@ fun SettingsScreen(container: AppContainer) {
                             label = { Text(mode.labelVi, fontSize = 11.sp) },
                         )
                     }
+                }
+                ToggleRow("Đọc chỉ dẫn rẽ turn-by-turn (200m & 50m)", settings.enableTurnVoice) {
+                    scope.launch { container.settingsRepository.setTurnVoice(it) }
                 }
                 Text("Ngưỡng cộng thêm quá tốc độ: +${settings.overspeedToleranceKmh} km/h", fontSize = 12.sp)
                 Slider(

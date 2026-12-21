@@ -70,7 +70,10 @@ fun DriveScreen(
     container: AppContainer,
     onRequestLocationPermission: () -> Unit,
 ) {
-    val fix by container.locationProvider.currentFix.collectAsState()
+    val realFix by container.locationProvider.currentFix.collectAsState()
+    val simulatedFix by container.simulatedFix.collectAsState()
+    val isSimulating by container.isSimulating.collectAsState()
+    val fix = simulatedFix ?: realFix
     val signalState by container.locationProvider.signalState.collectAsState()
     val settings by container.currentSettings.collectAsState()
     val allPoints by container.alertRepository.observeAllActive().collectAsState(initial = emptyList())
@@ -87,6 +90,7 @@ fun DriveScreen(
     var searchResults by remember { mutableStateOf<List<PlaceResult>>(emptyList()) }
     var searchMessage by remember { mutableStateOf<String?>(null) }
     var focusPin by remember { mutableStateOf<LatLon?>(null) }
+    var pinnedPlace by remember { mutableStateOf<PlaceResult?>(null) }
 
     // Debounce search 450ms để tiết kiệm quota API
     LaunchedEffect(searchQuery, settings.geoapifyApiKey, settings.photonBaseUrl) {
@@ -192,12 +196,13 @@ fun DriveScreen(
                                     .clickable {
                                         val destLatLon = LatLon(place.latitude, place.longitude)
                                         focusPin = destLatLon
+                                        pinnedPlace = place
                                         followVehicle = false
                                         searchResults = emptyList()
                                         searchQuery = place.name
                                         val origin = fix?.let { LatLon(it.latitude, it.longitude) }
                                         if (origin == null) {
-                                            searchMessage = "Đã ghim ${place.name}. Chờ tín hiệu GPS để tính tuyến đường."
+                                            searchMessage = "Đã ghim ${place.name}. Chờ GPS hoặc bấm 'Mô phỏng tới đây' để nghe thử chỉ đường."
                                             onRequestLocationPermission()
                                             return@clickable
                                         }
@@ -274,27 +279,50 @@ fun DriveScreen(
                 }
             }
 
-            // Thẻ chỉ dẫn rẽ khi đang dẫn đường
+            // Nút mô phỏng thử tới điểm đã ghim khi chưa có GPS trong nhà
+            val pinned = pinnedPlace
+            if (activeRoute == null && pinned != null && fix == null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Button(onClick = {
+                    followVehicle = true
+                    container.startDemoRouteTo(pinned)
+                }) {
+                    Text("Mô phỏng tới ${pinned.name}", fontSize = 12.sp)
+                }
+            }
+
+            // Thẻ chỉ dẫn rẽ + ETA + nút Mô phỏng khi đang dẫn đường
             val nextTurn = routeProgress?.nextStep
             if (activeRoute != null && nextTurn != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(shape = RoundedCornerShape(14.dp), color = Color(0xEE0C4A6E), modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(nextTurn.instruction, color = Color.White, fontWeight = FontWeight.Bold)
-                            val kmLeft = (routeProgress?.remainingDistanceMeters ?: 0.0) / 1000.0
-                            Text(
-                                text = "Bước tới: ${routeProgress?.distanceToNextStepMeters?.toInt() ?: 0} m • Còn %.1f km".format(kmLeft),
-                                color = Color(0xFFBAE6FD),
-                                fontSize = 12.sp,
-                            )
-                        }
-                        TextButton(onClick = { container.setRoute(null, null) }) {
-                            Text("Kết thúc", color = Color(0xFFFCA5A5))
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text(nextTurn.instruction, color = Color.White, fontWeight = FontWeight.Bold)
+                        val kmLeft = (routeProgress?.remainingDistanceMeters ?: 0.0) / 1000.0
+                        val minLeft = ((routeProgress?.remainingDurationSeconds ?: 0.0) / 60.0).toInt().coerceAtLeast(1)
+                        Text(
+                            text = "Còn %d phút • %.1f km • Bước tới: %d m".format(
+                                minLeft,
+                                kmLeft,
+                                routeProgress?.distanceToNextStepMeters?.toInt() ?: 0,
+                            ) + if (isSimulating) " • ĐANG MÔ PHỎNG" else "",
+                            color = Color(0xFFBAE6FD),
+                            fontSize = 12.sp,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                if (isSimulating) {
+                                    container.stopSimulation()
+                                } else {
+                                    followVehicle = true
+                                    container.startSimulation(speedKmh = 54f)
+                                }
+                            }) {
+                                Text(if (isSimulating) "Dừng mô phỏng" else "Mô phỏng", color = Color(0xFF4ADE80))
+                            }
+                            TextButton(onClick = { container.setRoute(null, null); pinnedPlace = null }) {
+                                Text("Kết thúc", color = Color(0xFFFCA5A5))
+                            }
                         }
                     }
                 }

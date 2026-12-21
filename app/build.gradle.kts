@@ -23,8 +23,8 @@ android {
         applicationId = "dev.personal.sovago"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -32,6 +32,7 @@ android {
 
         buildConfigField("String", "DEFAULT_GEOAPIFY_API_KEY", "\"${resolveSecretOrProp("GEOAPIFY_API_KEY")}\"")
         buildConfigField("String", "DEFAULT_PMTILES_RELEASE_URL", "\"${resolveSecretOrProp("PMTILES_RELEASE_URL")}\"")
+        buildConfigField("String", "DEFAULT_ALERTS_GEOJSON_URL", "\"${resolveSecretOrProp("ALERTS_GEOJSON_URL")}\"")
     }
 
     val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")

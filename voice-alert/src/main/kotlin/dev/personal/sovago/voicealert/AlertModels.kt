@@ -19,10 +19,26 @@ enum class AudioMode(val labelVi: String) {
     SILENT("Im lặng"),
 }
 
+data class VoiceOption(
+    val name: String,
+    val labelVi: String,
+    val localeTag: String,
+    val requiresNetwork: Boolean,
+)
+
+enum class TtsStatus(val labelVi: String) {
+    INITIALIZING("Đang khởi tạo giọng đọc..."),
+    READY_VI("Đã sẵn sàng giọng tiếng Việt"),
+    MISSING_VI_DATA("Máy chưa có gói giọng tiếng Việt (vi-VN)"),
+    ERROR("Không khởi tạo được TTS"),
+}
+
 data class AlertPreferences(
     val overspeedToleranceKmh: Int = 3,
     val audioMode: AudioMode = AudioMode.VOICE_AND_BEEP,
     val speechRate: Float = 1.05f,
+    val selectedVoiceName: String? = null,
+    val enableTurnVoice: Boolean = true,
     val enableCameraAlerts: Boolean = true,
     val enableTrafficSignalAlerts: Boolean = false,
     val enableTollAlerts: Boolean = true,

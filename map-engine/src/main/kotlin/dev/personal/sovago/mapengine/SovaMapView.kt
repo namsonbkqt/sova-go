@@ -23,6 +23,8 @@ import dev.personal.sovago.alertsdb.GeoJsonCodec
 import dev.personal.sovago.coregeo.FilteredFix
 import dev.personal.sovago.coregeo.LatLon
 import dev.personal.sovago.routing.RoutePlan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -123,7 +125,8 @@ fun SovaMapView(
 
     LaunchedEffect(styleReady, alertPoints) {
         if (!styleReady) return@LaunchedEffect
-        mapRef?.getStyle { style -> updateAlertsGeoJson(style, alertPoints) }
+        val encoded = withContext(Dispatchers.Default) { GeoJsonCodec.encode(alertPoints) }
+        mapRef?.getStyle { style -> style.getSourceAs<GeoJsonSource>(SRC_ALERTS)?.setGeoJson(encoded) }
     }
 
     LaunchedEffect(styleReady, activeRoute) {
