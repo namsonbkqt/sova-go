@@ -26,17 +26,54 @@ jobs:
       - name: Install osmium
         run: pip install --no-cache-dir osmium
 
-      - name: Download Geofabrik Vietnam PBF & extract alerts GeoJSON
+      - name: Fetch Vietnam OSM alerts (Geofabrik PBF with Overpass fallback)
         run: |
           set -euo pipefail
-          curl -fSL --retry 3 "https://download.geofabrik.de/asia/vietnam-latest.osm.pbf" -o vietnam-latest.osm.pbf
-          python3 tools/osm_to_alerts.py --input vietnam-latest.osm.pbf --output alerts_vn.geojson
+          UA="SovaGo-AlertsBuilder/1.2 (+https://github.com/${{ github.repository }})"
+          if curl -fSL --retry 4 --retry-delay 8 --retry-all-errors --connect-timeout 20 -A "$UA" \
+              "https://download.geofabrik.de/asia/vietnam-latest.osm.pbf" -o vietnam-latest.osm.pbf; then
+            echo "Nguồn: Geofabrik PBF"
+            SOURCE_NAME="Geofabrik vietnam-latest.osm.pbf"
+            python3 tools/osm_to_alerts.py --input vietnam-latest.osm.pbf --output alerts_vn.geojson
+          else
+            echo "Geofabrik không kết nối được từ runner, chuyển sang Overpass API..."
+            cat > query.overpassql <<'QEOF'
+          [out:xml][timeout:180];
+          (
+            node["enforcement"~"^(maxspeed|traffic_signals)$"](6.5,102.1,23.5,117.9);
+            node["highway"="speed_camera"](6.5,102.1,23.5,117.9);
+            node["man_made"="surveillance"]["camera:type"~"speed"](6.5,102.1,23.5,117.9);
+            node["traffic_sign"~"VN:(R\.420|R\.421|P\.125|DP\.133|P\.127)"](6.5,102.1,23.5,117.9);
+            node["zone:traffic"~"^vn:(urban|rural)$"](6.5,102.1,23.5,117.9);
+            node["barrier"="toll_booth"](6.5,102.1,23.5,117.9);
+            node["railway"="level_crossing"](6.5,102.1,23.5,117.9);
+          );
+          out body;
+          QEOF
+            OK=0
+            for EP in "https://overpass-api.de/api/interpreter" "https://lz4.overpass-api.de/api/interpreter" "https://overpass.kumi.systems/api/interpreter"; do
+              echo "Thử Overpass: $EP"
+              if curl -fSL --retry 2 --connect-timeout 20 --max-time 240 -A "$UA" --data-urlencode "data@query.overpassql" "$EP" -o vietnam-alerts.osm; then
+                if grep -q "<osm" vietnam-alerts.osm; then
+                  OK=1
+                  SOURCE_NAME="Overpass API ($EP)"
+                  break
+                fi
+              fi
+            done
+            if [[ "$OK" != "1" ]]; then
+              echo "Cả Geofabrik và Overpass API đều không truy cập được." >&2
+              exit 1
+            fi
+            python3 tools/osm_to_alerts.py --input vietnam-alerts.osm --output alerts_vn.geojson
+          fi
+
           COUNT="$(jq '.metadata.count' alerts_vn.geojson)"
           SIZE_BYTES="$(stat -c%s alerts_vn.geojson)"
           sha256sum alerts_vn.geojson > SHA256SUMS.txt
           cat > alerts_metadata.json <<EOF
           {
-            "source": "Geofabrik vietnam-latest.osm.pbf",
+            "source": "${SOURCE_NAME}",
             "count": ${COUNT},
             "sizeBytes": ${SIZE_BYTES},
             "updatedAtUtc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
@@ -44,6 +81,7 @@ jobs:
           }
           EOF
           echo "Hoàn tất alerts_vn.geojson: ${COUNT} điểm (${SIZE_BYTES} bytes)"
+          cat alerts_metadata.json
           cat SHA256SUMS.txt
 
       - name: Publish to GitHub Release (alerts-latest)
@@ -52,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="alerts-latest"
-          NOTES="Bộ điểm cảnh báo giao thông mở Việt Nam trích tự động từ OpenStreetMap (ODbL). Bao gồm camera tốc độ/đèn đỏ, khu dân cư (R.420/R.421), cấm vượt, trạm thu phí, đường sắt và maxspeed trên đường chính. Chỉ mang tính tham khảo."
+          NOTES="Bộ điểm cảnh báo giao thông mở Việt Nam trích tự động từ OpenStreetMap (ODbL). Bao gồm camera tốc độ/đèn đỏ, khu dân cư (R.420/R.421), cấm vượt, trạm thu phí, đường sắt (và maxspeed trên đường chính khi dùng nguồn PBF). Chỉ mang tính tham khảo."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" alerts_vn.geojson alerts_metadata.json SHA256SUMS.txt --clobber
             gh release edit "$TAG" --title "Vietnam OSM Alerts (Latest)" --notes "$NOTES"
