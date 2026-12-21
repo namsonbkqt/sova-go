@@ -4,11 +4,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -25,16 +30,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import dev.personal.sovago.AppContainer
 import dev.personal.sovago.overlay.HudScreen
 import dev.personal.sovago.overlay.OverlayBridge
 import kotlinx.coroutines.launch
 
-private enum class SovaTab(val label: String, val icon: ImageVector) {
-    DRIVE("Bản đồ", Icons.Default.Map),
-    ALERTS("Điểm báo", Icons.Default.Warning),
-    HUD("HUD", Icons.Default.Speed),
-    SETTINGS("Cài đặt", Icons.Default.Settings),
+private enum class SovaTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+) {
+    DRIVE("Bản đồ", Icons.Rounded.Map, Icons.Outlined.Map),
+    ALERTS("Điểm báo", Icons.Rounded.Warning, Icons.Outlined.WarningAmber),
+    HUD("HUD", Icons.Rounded.Speed, Icons.Outlined.Speed),
+    SETTINGS("Cài đặt", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
 
 @Composable
@@ -66,14 +76,24 @@ fun SovaRootScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 4.dp,
+            ) {
                 SovaTab.entries.forEach { tab ->
+                    val selected = activeTab == tab
                     NavigationBarItem(
-                        selected = activeTab == tab,
+                        selected = selected,
                         onClick = { activeTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        icon = {
+                            Icon(
+                                if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.label,
+                            )
+                        },
                         label = { Text(tab.label) },
                     )
                 }
@@ -83,10 +103,14 @@ fun SovaRootScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(bottom = innerPadding.calculateBottomPadding()),
         ) {
             when (activeTab) {
-                SovaTab.DRIVE -> DriveScreen(container = container, onRequestLocationPermission = onRequestLocationPermission)
+                SovaTab.DRIVE -> DriveScreen(
+                    container = container,
+                    onRequestLocationPermission = onRequestLocationPermission,
+                    onOpenAlertsTab = { activeTab = SovaTab.ALERTS },
+                )
                 SovaTab.ALERTS -> AlertsScreen(container = container)
                 SovaTab.SETTINGS -> SettingsScreen(container = container)
                 SovaTab.HUD -> Unit

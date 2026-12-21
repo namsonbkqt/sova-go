@@ -6,7 +6,10 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import dev.personal.sovago.ui.SovaRootScreen
 import dev.personal.sovago.ui.SovaTheme
@@ -23,12 +26,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as SovaGoApp).container
         requestInitialPermissionsIfNeeded(container)
 
         setContent {
-            SovaTheme {
+            val settings by container.currentSettings.collectAsState()
+            SovaTheme(darkTheme = settings.darkMode) {
                 SovaRootScreen(
                     container = container,
                     onRequestLocationPermission = { requestInitialPermissionsIfNeeded(container) },
