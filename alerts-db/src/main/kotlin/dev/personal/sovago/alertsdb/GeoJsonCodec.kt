@@ -87,14 +87,22 @@ object GeoJsonCodec {
         val now = System.currentTimeMillis()
 
         for (element in features) {
-            val feature = element as? JsonObject ?: run { skipped++; continue }
-            val geometry = feature["geometry"] as? JsonObject ?: run { skipped++; continue }
+            val feature = element as? JsonObject
+            if (feature == null) {
+                skipped++
+                continue
+            }
+            val geometry = feature["geometry"] as? JsonObject
+            if (geometry == null) {
+                skipped++
+                continue
+            }
             if (geometry["type"]?.jsonPrimitive?.contentOrNull != "Point") {
                 skipped++
                 continue
             }
-            val coords = geometry["coordinates"]?.jsonArray ?: run { skipped++; continue }
-            if (coords.size < 2) {
+            val coords = geometry["coordinates"]?.jsonArray
+            if (coords == null || coords.size < 2) {
                 skipped++
                 continue
             }
@@ -111,7 +119,10 @@ object GeoJsonCodec {
             val props = feature["properties"] as? JsonObject
             val typeStr = props?.get("type")?.jsonPrimitive?.contentOrNull
             val type = typeStr?.let { runCatching { AlertType.valueOf(it) }.getOrNull() }
-                ?: run { skipped++; continue }
+            if (props == null || type == null) {
+                skipped++
+                continue
+            }
 
             val sourceStr = props["source"]?.jsonPrimitive?.contentOrNull
             val source = sourceStr?.let { runCatching { DataSource.valueOf(it) }.getOrNull() } ?: fallbackSource
