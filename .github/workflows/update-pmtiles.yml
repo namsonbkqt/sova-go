@@ -23,15 +23,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.23"
-
-      - name: Install go-pmtiles CLI
+      - name: Install go-pmtiles CLI (prebuilt binary)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          go install github.com/protomaps/go-pmtiles/cmd/pmtiles@latest
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          ASSET_URL="$(gh api repos/protomaps/go-pmtiles/releases/latest --jq '.assets[] | select(.name | test("Linux_x86_64\\.tar\\.gz$")) | .browser_download_url' | head -n 1)"
+          if [[ -z "$ASSET_URL" ]]; then
+            ASSET_URL="https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz"
+          fi
+          echo "Tải go-pmtiles từ: $ASSET_URL"
+          mkdir -p "$RUNNER_TEMP/pmtiles-extract" "$HOME/.local/bin"
+          curl -fsSL "$ASSET_URL" -o "$RUNNER_TEMP/go-pmtiles.tar.gz"
+          tar -xzf "$RUNNER_TEMP/go-pmtiles.tar.gz" -C "$RUNNER_TEMP/pmtiles-extract"
+          BIN_PATH="$(find "$RUNNER_TEMP/pmtiles-extract" -type f -name pmtiles | head -n 1)"
+          cp "$BIN_PATH" "$HOME/.local/bin/pmtiles"
+          chmod +x "$HOME/.local/bin/pmtiles"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/pmtiles" version
 
       - name: Extract Vietnam PMTiles from latest Protomaps build
         env:
