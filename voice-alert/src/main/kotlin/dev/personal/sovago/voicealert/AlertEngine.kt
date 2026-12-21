@@ -28,7 +28,7 @@ class AlertEngine(
     private var activeLimitSource: DataSource? = null
     private var activeLimitVerified: Boolean = false
     private var overspeedStartMs: Long? = null
-    private var lastOverspeedBeepMs: Long = 0L
+    private var lastOverspeedBeepMs: Long? = null
     private var isOverspeedActive: Boolean = false
 
     fun reset() {
@@ -37,7 +37,7 @@ class AlertEngine(
         activeLimitSource = null
         activeLimitVerified = false
         overspeedStartMs = null
-        lastOverspeedBeepMs = 0L
+        lastOverspeedBeepMs = null
         isOverspeedActive = false
     }
 
@@ -97,7 +97,8 @@ class AlertEngine(
             if (overspeedStartMs == null) overspeedStartMs = fix.timestampMs
             if (fix.timestampMs - (overspeedStartMs ?: fix.timestampMs) >= overspeedHoldMs) {
                 isOverspeedActive = true
-                if (fix.timestampMs - lastOverspeedBeepMs >= overspeedBeepCooldownMs) {
+                val prevBeep = lastOverspeedBeepMs
+                if (prevBeep == null || fix.timestampMs - prevBeep >= overspeedBeepCooldownMs) {
                     lastOverspeedBeepMs = fix.timestampMs
                     eventsToSpeak.add(
                         AlertEvent(

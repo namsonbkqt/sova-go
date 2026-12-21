@@ -21,14 +21,14 @@ class RouteTracker(
     private var polyline = emptyList<dev.personal.sovago.coregeo.LatLon>()
     private var stepIndex = 0
     private var consecutiveOffRoute = 0
-    private var lastRerouteAtMs = 0L
+    private var lastRerouteAtMs: Long? = null
 
     fun setRoute(plan: RoutePlan?) {
         activePlan = plan
         polyline = plan?.asLatLonList().orEmpty()
         stepIndex = 0
         consecutiveOffRoute = 0
-        lastRerouteAtMs = 0L
+        lastRerouteAtMs = null
     }
 
     fun update(fix: FilteredFix): RouteProgress? {
@@ -47,7 +47,8 @@ class RouteTracker(
             consecutiveOffRoute = 0
         }
         val offRoute = consecutiveOffRoute >= requiredConsecutiveOffRoute
-        val canReroute = offRoute && (fix.timestampMs - lastRerouteAtMs >= rerouteCooldownMs)
+        val prevReroute = lastRerouteAtMs
+        val canReroute = offRoute && (prevReroute == null || fix.timestampMs - prevReroute >= rerouteCooldownMs)
         if (canReroute) {
             lastRerouteAtMs = fix.timestampMs
         }
