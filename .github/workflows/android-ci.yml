@@ -1,0 +1,88 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - "**.md"
+      - ".github/workflows/update-pmtiles.yml"
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Run Python tool tests
+        run: python3 -m unittest discover -s tools -p "test_*.py" -v
+
+      - name: Unit tests, lint & debug APK build
+        env:
+          GEOAPIFY_API_KEY: ${{ secrets.GEOAPIFY_API_KEY }}
+          PMTILES_RELEASE_URL: ${{ vars.PMTILES_RELEASE_URL || format('https://github.com/{0}/releases/download/pmtiles-latest/vietnam.pmtiles', github.repository) }}
+        run: |
+          gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sova-go-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
+      - name: Upload unit test & lint reports (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sova-go-ci-reports
+          path: |
+            */build/reports/tests/
+            */build/reports/lint-results-*.html
+          retention-days: 7
+
+      - name: Build signed release APK (optional — only when keystore secret exists)
+        if: ${{ env.HAS_KEYSTORE == 'true' }}
+        env:
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GEOAPIFY_API_KEY: ${{ secrets.GEOAPIFY_API_KEY }}
+          PMTILES_RELEASE_URL: ${{ vars.PMTILES_RELEASE_URL || format('https://github.com/{0}/releases/download/pmtiles-latest/vietnam.pmtiles', github.repository) }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/sova-release.jks"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/sova-release.jks"
+          gradle --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/sova-release.jks"
+
+      - name: Upload signed release APK
+        if: ${{ env.HAS_KEYSTORE == 'true' }}
+        env:
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sova-go-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 30

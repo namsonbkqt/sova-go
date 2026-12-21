@@ -1,0 +1,95 @@
+name: Update Vietnam PMTiles
+
+on:
+  workflow_dispatch:
+    inputs:
+      maxzoom:
+        description: "Mức zoom tối đa (khuyến nghị 14 để gọn dung lượng ~150-400 MB)"
+        required: false
+        default: "14"
+  schedule:
+    # Chạy tự động lúc 02:00 UTC ngày 1 hàng tháng
+    - cron: "0 2 1 * *"
+
+permissions:
+  contents: write
+
+jobs:
+  extract-vietnam-pmtiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Install go-pmtiles CLI
+        run: |
+          go install github.com/protomaps/go-pmtiles/cmd/pmtiles@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Extract Vietnam PMTiles from latest Protomaps build
+        env:
+          MAX_ZOOM: ${{ github.event.inputs.maxzoom || '14' }}
+          # Bao trùm đất liền VN + Phú Quốc + Côn Đảo + Hoàng Sa + Trường Sa
+          VN_BBOX: "102.10,6.50,117.90,23.50"
+        run: |
+          set -euo pipefail
+          LATEST_KEY="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | jq -r '.[-1].key')"
+          if [[ -z "$LATEST_KEY" || "$LATEST_KEY" == "null" ]]; then
+            echo "Không lấy được key build mới nhất từ Protomaps" >&2
+            exit 1
+          fi
+          SOURCE_URL="https://build.protomaps.com/${LATEST_KEY}"
+          echo "Nguồn Protomaps: ${SOURCE_URL}"
+          echo "Cắt bbox=${VN_BBOX}, maxzoom=${MAX_ZOOM}..."
+
+          pmtiles extract "$SOURCE_URL" vietnam.pmtiles \
+            --bbox="$VN_BBOX" \
+            --maxzoom="$MAX_ZOOM" \
+            --download-threads=4
+
+          # Kiểm tra magic bytes 'PMTiles' (7 byte đầu)
+          MAGIC="$(head -c 7 vietnam.pmtiles)"
+          if [[ "$MAGIC" != "PMTiles" ]]; then
+            echo "File tải về không hợp lệ (magic='$MAGIC')" >&2
+            exit 1
+          fi
+
+          SIZE_BYTES="$(stat -c%s vietnam.pmtiles)"
+          SIZE_HUMAN="$(ls -lh vietnam.pmtiles | awk '{print $5}')"
+          sha256sum vietnam.pmtiles > SHA256SUMS.txt
+          cat > metadata.json <<EOF
+          {
+            "sourceBuild": "${LATEST_KEY}",
+            "bbox": "${VN_BBOX}",
+            "maxZoom": ${MAX_ZOOM},
+            "sizeBytes": ${SIZE_BYTES},
+            "updatedAtUtc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "attribution": "© OpenStreetMap contributors, Protomaps"
+          }
+          EOF
+          echo "Hoàn tất vietnam.pmtiles (${SIZE_HUMAN})"
+          cat SHA256SUMS.txt
+
+      - name: Publish to GitHub Release (pmtiles-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="pmtiles-latest"
+          NOTES="Bản đồ vector offline Việt Nam tự động trích từ Protomaps (dữ liệu © OpenStreetMap contributors). Bao gồm đất liền, Phú Quốc, Côn Đảo, Hoàng Sa và Trường Sa."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" vietnam.pmtiles SHA256SUMS.txt metadata.json --clobber
+            gh release edit "$TAG" --title "Vietnam PMTiles (Latest)" --notes "$NOTES"
+          else
+            gh release create "$TAG" vietnam.pmtiles SHA256SUMS.txt metadata.json \
+              --title "Vietnam PMTiles (Latest)" \
+              --notes "$NOTES" \
+              --latest=false
+          fi

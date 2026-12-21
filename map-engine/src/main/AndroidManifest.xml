@@ -1,0 +1,4 @@
+<manifest>
+    <uses-permission xmlns:android="http://schemas.android.com/apk/res/android"
+        android:name="android.permission.INTERNET" />
+</manifest>

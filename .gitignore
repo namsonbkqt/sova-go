@@ -1,0 +1,28 @@
+*.iml
+.gradle/
+.idea/
+local.properties
+build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing & secrets — NEVER commit
+*.jks
+*.keystore
+*.p12
+*.env
+.env*
+
+# Large generated map/OSM datasets
+*.pmtiles
+*.osm.pbf
+*.osm
+*.part
+data/generated/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
